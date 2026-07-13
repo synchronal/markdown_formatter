@@ -61,6 +61,24 @@ defmodule MarkdownFormatter.RendererTest do
       )
     end
 
+    test "renders images without wrapping title attribute" do
+      """
+      [![Hex version](https://img.shields.io/hexpm/v/nerves_bootstrap.svg "Hex version")](https://hex.pm/packages/nerves_bootstrap) [![API docs](https://img.shields.io/hexpm/v/nerves_bootstrap.svg?label=hexdocs "API docs")](https://nerves-bootstrap.hexdocs.pm/index.html)
+
+      We recommend reading the [Nerves Installation Guide](https://nerves.hexdocs.pm/installation.html) for installing and using Nerves. Read on for details specific to NervesBootstrap.
+      """
+      |> parse!()
+      |> Renderer.to_markdown(line_length: 80)
+      |> assert_eq("""
+      [![Hex version](https://img.shields.io/hexpm/v/nerves_bootstrap.svg "Hex version")](https://hex.pm/packages/nerves_bootstrap)
+      [![API docs](https://img.shields.io/hexpm/v/nerves_bootstrap.svg?label=hexdocs "API docs")](https://nerves-bootstrap.hexdocs.pm/index.html)
+
+      We recommend reading the [Nerves Installation
+      Guide](https://nerves.hexdocs.pm/installation.html) for installing and using
+      Nerves. Read on for details specific to NervesBootstrap.
+      """)
+    end
+
     test "renders simple links" do
       "http://example.com/path"
       |> parse!()

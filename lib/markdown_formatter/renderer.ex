@@ -71,6 +71,7 @@ defmodule MarkdownFormatter.Renderer do
   alias RenderState, as: S
 
   @empty_queue Q.new()
+  @inline_token_marker <<0>>
 
   @doc "Given AST produced from Earmark, turn it back into Markdown."
   @spec to_markdown(EarmarkParser.ast(), keyword()) :: binary()
@@ -80,6 +81,7 @@ defmodule MarkdownFormatter.Renderer do
     ast
     |> render(Q.new(), S.new(opts))
     |> String.trim()
+    |> String.replace(@inline_token_marker, " ")
     |> String.replace(~r|\n\n\n*|, "\n\n")
     |> ensure_final_newline()
   end
@@ -120,7 +122,7 @@ defmodule MarkdownFormatter.Renderer do
 
   # image
   defp render({"img", [{"src", src}, {"alt", alt}, {"title", title}], [], %{}}, doc, _opts),
-    do: push(doc, ["![#{alt}](#{src} \"#{title}\")"])
+    do: push(doc, inline_token("![#{alt}](#{src} \"#{title}\")"))
 
   defp render({"img", [{"src", src}, {"alt", alt}], [], %{}}, doc, _opts),
     do: push(doc, ["![#{alt}](#{src})"])
@@ -129,8 +131,16 @@ defmodule MarkdownFormatter.Renderer do
   defp render({"a", [{"href", path}], [path], %{}}, doc, _opts),
     do: push(doc, [path])
 
-  defp render({"a", [{"href", path}], contents, %{}}, doc, opts),
-    do: push(doc, ["[#{render(contents, Q.new(), S.reset(opts))}](#{path})"])
+  defp render({"a", [{"href", path}], contents, %{}}, doc, opts) do
+    contents = contents |> render(Q.new(), S.reset(opts)) |> unmark_inline_tokens()
+    link = "[#{contents}](#{path})"
+
+    if String.starts_with?(contents, "![") do
+      push(doc, inline_token(link))
+    else
+      push(doc, link)
+    end
+  end
 
   # code
   defp render({"code", [{"class", "inline"}], contents, %{}}, doc, _opts),
@@ -284,6 +294,9 @@ defmodule MarkdownFormatter.Renderer do
     |> Enum.join("\n")
     |> with_depth(opts.depth)
   end
+
+  defp inline_token(text), do: String.replace(text, ~r/\s/, @inline_token_marker)
+  defp unmark_inline_tokens(text), do: String.replace(text, @inline_token_marker, " ")
 
   defp with_depth(text, 0), do: text
   defp with_depth(text, depth), do: text |> String.replace("\n", "\n" <> String.duplicate(" ", depth * 2))
