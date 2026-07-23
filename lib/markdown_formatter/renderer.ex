@@ -5,13 +5,22 @@ defmodule MarkdownFormatter.Renderer do
   defmodule RenderState do
     @moduledoc false
 
-    defstruct class: nil, depth: 0, line_length: 100, parent: nil, prefix: ""
+    defstruct class: nil, indent: 0, line_length: 100, marker_indent: 0, parent: nil, prefix: ""
 
     def new(attrs \\ []), do: __struct__(attrs)
 
     def class(state, [{"class", class}]), do: %{state | class: class}
     def class(state, _), do: %{state | class: nil}
-    def inc(state), do: %{state | depth: state.depth + 1}
+
+    # Descending into a list indents its markers to the enclosing content
+    # column, and its own content by the width of its marker. Ordered markers
+    # (`1. `) are one column wider than unordered (`- `), and CommonMark
+    # requires continuation lines to line up with the content, not a fixed
+    # multiple.
+    def indent(state, marker_width),
+      do: %{state | indent: state.indent + marker_width, marker_indent: state.indent}
+
+    def no_wrap(state), do: %{state | line_length: :infinity}
     def parent(state, parent), do: %{state | parent: parent}
     def prefix(state, prefix), do: %{state | prefix: prefix}
     def reset(state, parent \\ nil), do: %{state | parent: parent, prefix: ""}
@@ -92,23 +101,26 @@ defmodule MarkdownFormatter.Renderer do
   end
 
   # headers
+  #
+  # Headers are never wrapped: a wrapped ATX header re-parses as a header
+  # followed by a paragraph.
   defp render({"h1", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["# #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["# #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   defp render({"h2", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["## #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["## #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   defp render({"h3", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["### #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["### #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   defp render({"h4", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["#### #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["#### #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   defp render({"h5", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["##### #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["##### #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   defp render({"h6", attrs, contents, %{}}, doc, opts),
-    do: add_section(doc, prepend_prefix(["###### #{render(contents, Q.new(), S.class(opts, attrs))}"], opts), opts)
+    do: add_section(doc, prepend_prefix(["###### #{render(contents, Q.new(), header_state(opts, attrs))}"], opts), opts)
 
   # paragraph tag
   defp render({"p", [], contents, %{}}, doc, opts),
@@ -159,7 +171,7 @@ defmodule MarkdownFormatter.Renderer do
   defp render({"li", [], contents, %{}}, doc, opts),
     do:
       doc
-      |> push([with_depth(opts.prefix, opts.depth - 1), render(contents, Q.new(), opts)])
+      |> push([indent_lines(opts.prefix, opts.marker_indent), render(contents, Q.new(), opts)])
 
   # tables
   defp render({"table", [], contents, %{}}, doc, opts),
@@ -186,6 +198,8 @@ defmodule MarkdownFormatter.Renderer do
 
   defp class([]), do: ""
   defp class([{"class", class}]), do: class
+
+  defp header_state(opts, attrs), do: opts |> S.class(attrs) |> S.no_wrap()
 
   defp add_section(@empty_queue, contents, _opts), do: to_string(contents)
   defp add_section(doc, contents, %{prefix: ""}), do: push(doc, ["\n\n", to_string(contents)])
@@ -282,12 +296,13 @@ defmodule MarkdownFormatter.Renderer do
     end)
     |> Enum.reverse()
     |> Enum.join("\n")
-    |> with_depth(opts.depth)
+    |> indent_lines(opts.indent)
   end
 
-  defp with_depth(text, 0), do: text
-  defp with_depth(text, depth), do: text |> String.replace("\n", "\n" <> String.duplicate(" ", depth * 2))
+  defp indent_lines(text, 0), do: text
+  defp indent_lines(text, spaces), do: text |> String.replace("\n", "\n" <> String.duplicate(" ", spaces))
 
+  # `prefix` leads with a newline, so the marker itself is one character shorter.
   defp with_prefix(doc, contents, prefix, opts),
-    do: contents |> render(doc, S.prefix(opts, prefix) |> S.inc())
+    do: contents |> render(doc, S.prefix(opts, prefix) |> S.indent(String.length(prefix) - 1))
 end

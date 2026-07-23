@@ -467,8 +467,8 @@ defmodule MarkdownFormatter.RendererTest do
       > aware of.
 
       1. I am an ordered list
-        1. With nesting
-        1. And items with nested things.
+         1. With nesting
+         1. And items with nested things.
       1. I have multiple items.
 
       > Blockquotes with long text work also, it's so
@@ -476,4 +476,127 @@ defmodule MarkdownFormatter.RendererTest do
       """)
     end
   end
+
+  # These tests pin down wrapping behavior that is currently implicit in how
+  # `reformat/2` is invoked, rather than deliberately specified. They exist so
+  # that a refactor of the wrapping pass can tell an intentional change from an
+  # accidental one. Each documents the property it protects.
+  describe "wrapping invariants" do
+    test "adds blockquote markers after wrapping, so quoted lines exceed line_length by the width of `> `" do
+      output =
+        """
+        > Blockquote text that is long enough that it must wrap onto several lines here.
+        """
+        |> parse!()
+        |> Renderer.to_markdown(line_length: 40)
+
+      assert_eq(output, """
+      > Blockquote text that is long enough that
+      > it must wrap onto several lines here.
+      """)
+
+      assert max_line_length(output) == 42
+    end
+
+    test "indents nested list items after wrapping, so nested lines exceed line_length by the indent" do
+      output =
+        """
+        - outer item with text that should wrap across multiple lines here
+          - inner item with text that should also wrap across multiple lines
+        """
+        |> parse!()
+        |> Renderer.to_markdown(line_length: 40)
+
+      assert_eq(output, """
+      - outer item with text that should wrap
+        across multiple lines here
+        - inner item with text that should also
+          wrap across multiple lines
+      """)
+
+      assert max_line_length(output) == 41
+    end
+
+    test "never wraps table cells, regardless of line_length" do
+      output =
+        """
+        | Column | Description |
+        | --- | --- |
+        | first | A description long enough that it would certainly wrap if wrapping applied. |
+        """
+        |> parse!()
+        |> Renderer.to_markdown(line_length: 20)
+
+      assert_eq(output, """
+      | Column | Description                                                                 |
+      | ------ | --------------------------------------------------------------------------- |
+      | first  | A description long enough that it would certainly wrap if wrapping applied. |
+      """)
+
+      assert max_line_length(output) > 20
+    end
+
+    test "indents ordered list nesting to the width of the `1. ` marker" do
+      """
+      1. a
+         1. b
+            1. c
+      """
+      |> parse!()
+      |> Renderer.to_markdown()
+      |> assert_eq("""
+      1. a
+         1. b
+            1. c
+      """)
+    end
+
+    test "indents list nesting by the enclosing marker, not a fixed multiple" do
+      """
+      1. ordered outer
+         - unordered inner
+      """
+      |> parse!()
+      |> Renderer.to_markdown()
+      |> assert_eq("""
+      1. ordered outer
+         - unordered inner
+      """)
+
+      """
+      - unordered outer
+        1. ordered inner
+      """
+      |> parse!()
+      |> Renderer.to_markdown()
+      |> assert_eq("""
+      - unordered outer
+        1. ordered inner
+      """)
+    end
+
+    test "never wraps headers, which would re-parse as a header plus a paragraph" do
+      """
+      # A header with enough words in it that it would otherwise wrap
+      """
+      |> parse!()
+      |> Renderer.to_markdown(line_length: 20)
+      |> assert_eq("# A header with enough words in it that it would otherwise wrap")
+    end
+
+    test "wraps within link text, keeping the URL attached to the last word" do
+      """
+      Please read the [very long link text that must wrap across lines](https://example.com/a/path) now.
+      """
+      |> parse!()
+      |> Renderer.to_markdown(line_length: 40)
+      |> assert_eq("""
+      Please read the [very long link text
+      that must wrap across
+      lines](https://example.com/a/path) now.
+      """)
+    end
+  end
+
+  defp max_line_length(text), do: text |> String.split("\n") |> Enum.map(&String.length/1) |> Enum.max()
 end

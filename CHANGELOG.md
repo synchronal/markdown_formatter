@@ -1,5 +1,9 @@
 # Changelog
 
+- Fixes to header formatting, which now will never wrap. Wrapping headers would change their rendering
+  to introduce a `hN + p`.
+- Fixes to indentation of ordered lists, to account number of characters including punctuation.
+
 ## 1.2.0
 
 - Handle table formatting.
