@@ -2,7 +2,7 @@ defmodule MarkdownFormatter.MixProject do
   use Mix.Project
 
   @scm_url "https://github.com/synchronal/markdown_formatter"
-  @version "1.2.0"
+  @version "2.0.0"
 
   def application,
     do: [extra_applications: [:logger]]

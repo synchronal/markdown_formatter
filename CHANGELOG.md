@@ -1,8 +1,11 @@
 # Changelog
 
+## 2.0.0
+
+- **Breaking** Fixes to indentation of ordered lists, to account number of characters including
+  punctuation.
 - Fixes to header formatting, which now will never wrap. Wrapping headers would change their rendering
   to introduce a `hN + p`.
-- Fixes to indentation of ordered lists, to account number of characters including punctuation.
 - Do not wrap within an image title attribute.
 
 ## 1.2.0
